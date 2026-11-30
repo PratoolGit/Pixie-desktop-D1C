@@ -9,8 +9,8 @@ dynamic island at the top-centre of the screen.
 ## Get the Windows installer (no local setup)
 
 1. Create a GitHub repository and upload everything in this folder.
-2. Push a tag: `git tag v1.0.0 && git push origin v1.0.0`. The **Build Windows installer** workflow builds
-   `Pixie-Setup-1.0.0.exe` and attaches it to a GitHub Release. Or use Actions ▸ *Run workflow* and download the artifact.
+2. Push a tag: `git tag v1.0.1 && git push origin v1.0.1`. The **Build Windows installer** workflow builds
+   `Pixie-Setup-1.0.1.exe` and attaches it to a GitHub Release. Or use Actions ▸ *Run workflow* and download the artifact.
 3. Run the installer. SmartScreen may warn because the app is not code-signed: *More info ▸ Run anyway*.
 
 Free for public repositories (and within the free monthly allowance for private ones).

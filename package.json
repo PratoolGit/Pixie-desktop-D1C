@@ -1,7 +1,7 @@
 {
   "name": "pixie-companion",
   "productName": "Pixie",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pixie - a sweet, spicy, cute anime desktop companion that sees your gestures, hears your voice and runs agentic tasks.",
   "main": "main.js",
   "author": "Pixie",
@@ -21,9 +21,28 @@
   "build": {
     "appId": "com.pixie.companion",
     "productName": "Pixie",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "renderer/**/*", "assets/**/*", "package.json"],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

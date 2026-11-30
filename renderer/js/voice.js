@@ -4,49 +4,84 @@
 // generated, `Voice.preparing` drives a "getting ready to speak" animation instead of dead air.
 import { S, routeChain, VOICES } from './store.js';
 
-export const Voice = { speaking: false, preparing: false, level: 0, viseme: 'N', onStart: null, onEnd: null, onPrepare: null, lastEnd: 0, cur: null, accent: 0 };
+export const Voice = { speaking: false, preparing: false, level: 0, viseme: 'N', nextViseme: 'N', visemeBlend: 0, onStart: null, onEnd: null, onPrepare: null, lastEnd: 0, cur: null, accent: 0 };
 let actx = null, token = 0, curSrc = null;
 export const ac = () => (actx ||= new AudioContext({ latencyHint: 'interactive' }));
 const cache = new Map();       // voice|text -> { buf, rate, env, units }
 const b64Bytes = b64 => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 
 // ---------- text -> viseme units ----------
+const addUnit = (out, v, w) => {
+  const last = out[out.length - 1];
+  if (last && last.v === v && ['M', 'F', 'L', 'N'].includes(v)) last.w = Math.min(1.35, last.w + w * .32);
+  else out.push({ v, w });
+};
+const LATIN_VOWELS = { a: ['A', 2.2], e: ['E', 1.9], i: ['I', 1.75], o: ['O', 2.15], u: ['U', 1.9] };
+const HINDI_VOWELS = {
+  'अ': ['A', 1.6], 'आ': ['A', 2.25], 'ा': ['A', 2.1],
+  'इ': ['I', 1.5], 'ई': ['I', 2], 'ि': ['I', 1.45], 'ी': ['I', 1.9],
+  'उ': ['U', 1.55], 'ऊ': ['U', 2], 'ु': ['U', 1.45], 'ू': ['U', 1.9],
+  'ऋ': ['I', 1.35], 'ृ': ['I', 1.3],
+  'ए': ['E', 1.8], 'ऐ': ['E', 2], 'े': ['E', 1.8], 'ै': ['E', 1.9],
+  'ओ': ['O', 1.9], 'औ': ['O', 2.1], 'ो': ['O', 1.9], 'ौ': ['O', 2]
+};
 function textUnits(text) {
-  // Hindi/Devanagari TTS still drives the same mouth rig with vowel-shaped visemes.
-  if (/[\\u0900-\\u097F]/.test(text)) {
-    const out = [];
-    for (const ch of text) {
-      if (/[आा]/.test(ch)) out.push({ v: 'A', w: 2.2 });
-      else if (/[इईिी]/.test(ch)) out.push({ v: 'I', w: 2 });
-      else if (/[उऊुू]/.test(ch)) out.push({ v: 'U', w: 2 });
-      else if (/[एऐेै]/.test(ch)) out.push({ v: 'E', w: 2 });
-      else if (/[ओऔोौ]/.test(ch)) out.push({ v: 'O', w: 2 });
-      else if (/[क-ह]/.test(ch)) out.push({ v: 'L', w: .7 });
-      else if (/\\s/.test(ch) || /[।,!?]/.test(ch)) out.push({ v: 'N', w: 1 });
+  const source = String(text || '').normalize('NFKC').toLowerCase();
+  const out = [];
+  if (/[\u0900-\u097F]/u.test(source)) {
+    const chars = Array.from(source);
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (/\s/u.test(ch)) { addUnit(out, 'N', .5); continue; }
+      if (/[।॥,.!?;:~]/u.test(ch)) { addUnit(out, 'M', 1.15); continue; }
+      if (HINDI_VOWELS[ch]) { const [v, w] = HINDI_VOWELS[ch]; addUnit(out, v, w); continue; }
+      if (/[\u0915-\u0939\u0958-\u095F]/u.test(ch)) {
+        let j = i + 1;
+        if (chars[j] === '\u093c') j++;
+        const following = chars[j];
+        if (following === '\u094d') {
+          const pose = 'पफबभम'.includes(ch) ? 'M' : ch === 'व' ? 'F' : 'L';
+          addUnit(out, pose, .65); i = j; continue;
+        }
+        if (HINDI_VOWELS[following]) {
+          const [v, w] = HINDI_VOWELS[following]; addUnit(out, v, w);
+          i = j; continue;
+        }
+        if ('पफबभम'.includes(ch)) addUnit(out, 'M', .42);
+        else if (ch === 'व') addUnit(out, 'F', .42);
+        else addUnit(out, 'L', .3);
+        addUnit(out, 'A', 1.05);
+        i = j - 1; continue;
+      }
+      if (ch === '\u0902' || ch === '\u0903' || ch === '\u0901') addUnit(out, 'N', .45);
     }
-    return out;
+    return out.length ? out : [{ v: 'N', w: 1 }];
   }
-  const t = text.toLowerCase().replace(/[^a-z' .,!?;:~\\-]/g, ' '), u = []; let i = 0;
-  const wordEnd = k => !/[a-z]/.test(t[k] || ' ');
-  while (i < t.length) {
-    const c = t[i], c2 = t.slice(i, i + 2);
-    if (/\s/.test(c)) { u.push({ v: 'N', w: .5 }); i++; continue }
-    if (/[.!?;:~]/.test(c)) { u.push({ v: 'M', w: 2.2 }); i++; continue }
-    if (c === ',' || c === '-') { u.push({ v: 'N', w: 1.2 }); i++; continue }
-    if (c2 === 'th') { u.push({ v: 'L', w: .7 }); i += 2; continue }
-    if (c2 === 'sh' || c2 === 'ch' || c2 === 'zh') { u.push({ v: 'U', w: .8 }); i += 2; continue }
-    if (c2 === 'oo' || c2 === 'ew' || c2 === 'ue') { u.push({ v: 'U', w: 2.4 }); i += 2; continue }
-    if (c2 === 'ou' || c2 === 'ow' || c2 === 'oa') { u.push({ v: 'O', w: 2.6 }); i += 2; continue }
-    if (c2 === 'ee' || c2 === 'ea' || c2 === 'ie') { u.push({ v: 'I', w: 2.4 }); i += 2; continue }
-    if (c2 === 'ai' || c2 === 'ay' || c2 === 'ei' || c2 === 'ey') { u.push({ v: 'E', w: 2.4 }); i += 2; continue }
-    if (c === 'e' && wordEnd(i + 1) && i > 1 && /[^aeiou ]/.test(t[i - 1]) && /[a-z]{2}/.test(t.slice(i - 3, i))) { i++; continue }   // silent final e
-    if (c === 'a') u.push({ v: 'A', w: 2.5 }); else if (c === 'e') u.push({ v: 'E', w: 2.2 }); else if (c === 'i') u.push({ v: 'I', w: 2.2 }); else if (c === 'o') u.push({ v: 'O', w: 2.5 }); else if (c === 'u') u.push({ v: 'A', w: 2.2 });
-    else if (c === 'y') u.push({ v: wordEnd(i + 1) ? 'I' : 'N', w: wordEnd(i + 1) ? 2 : .6 });
-    else if ('bmp'.includes(c)) u.push({ v: 'M', w: .9 }); else if ('fv'.includes(c)) u.push({ v: 'F', w: .8 }); else if (c === 'w') u.push({ v: 'U', w: .9 });
-    else if ('ldtnsz'.includes(c)) u.push({ v: 'L', w: .6 }); else u.push({ v: 'N', w: .6 });
-    i++;
+  const normalized = source.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z' .,!?;:~\-]/g, ' ');
+  const words = normalized.match(/[a-z']+|[,.!?;:~\-]+/g) || [];
+  for (const token of words) {
+    if (/^[,.!?;:~\-]+$/.test(token)) {
+      addUnit(out, /[.!?;:~]/.test(token) ? 'M' : 'N', 1.1); continue;
+    }
+    let i = 0;
+    while (i < token.length) {
+      const c = token[i], pair = token.slice(i, i + 2), triple = token.slice(i, i + 3);
+      if (triple === 'tch') { addUnit(out, 'L', .62); i += 3; continue; }
+      if (['th', 'sh', 'ch', 'zh', 'ph', 'wh', 'qu', 'oo', 'ew', 'ue', 'ou', 'ow', 'oa', 'ee', 'ea', 'ie', 'ai', 'ay', 'ei', 'ey'].includes(pair)) {
+        const v = ({ th: 'L', sh: 'L', ch: 'L', zh: 'L', ph: 'F', wh: 'U', qu: 'U', oo: 'U', ew: 'U', ue: 'U', ou: 'O', ow: 'O', oa: 'O', ee: 'I', ea: 'I', ie: 'I', ai: 'E', ay: 'E', ei: 'E', ey: 'E' })[pair];
+        addUnit(out, v, ['U', 'O', 'I', 'E'].includes(v) ? 2.05 : .62); i += 2; continue;
+      }
+      if (c === 'e' && i === token.length - 1 && i > 1 && !/[aeiou]/.test(token[i - 1])) { i++; continue; }
+      if (LATIN_VOWELS[c]) { const [v, w] = LATIN_VOWELS[c]; addUnit(out, v, w); }
+      else if ('bmp'.includes(c)) addUnit(out, 'M', .72);
+      else if ('fv'.includes(c)) addUnit(out, 'F', .68);
+      else if ('w'.includes(c)) addUnit(out, 'U', .62);
+      else if ('lrtdnszkgjhcyxq'.includes(c)) addUnit(out, c === 'y' && i === token.length - 1 ? 'I' : 'L', c === 'y' && i === token.length - 1 ? 1.2 : .5);
+      i++;
+    }
+    addUnit(out, 'N', .28);
   }
-  return u;
+  return out.length ? out : [{ v: 'N', w: 1 }];
 }
 // loudness envelope (10 ms hop) + speech bounds
 function analyze(buf) {
@@ -109,7 +144,7 @@ export function warmTTS() {   // pre-synthesize frequent short replies so they p
 
 // ---------- playback ----------
 function begin() { Voice.preparing = false; Voice.speaking = true; Voice.onStart?.(); }
-function finish() { Voice.speaking = false; Voice.preparing = false; Voice.cur = null; Voice.level = 0; Voice.viseme = 'N'; Voice.lastEnd = Date.now(); Voice.onEnd?.(); }
+function finish() { Voice.speaking = false; Voice.preparing = false; Voice.cur = null; Voice.level = 0; Voice.viseme = 'N'; Voice.nextViseme = 'N'; Voice.visemeBlend = 0; lastLevel = 0; Voice.lastEnd = Date.now(); Voice.onEnd?.(); }
 export function stopSpeaking() { token++; try { curSrc?.stop(); } catch {} curSrc = null; if (Voice.speaking || Voice.preparing) finish(); }
 function playItem(it, my) {
   return new Promise(res => {
@@ -133,17 +168,35 @@ export async function speak(text, emotion, opts = {}) {
   }
   if (my === token) finish();
 }
-// per-frame lip-sync sample from the audio clock
+// Per-frame lip-sync sampled from the audio clock. Shape changes ease into the next phoneme.
 let lastLevel = 0;
+const smoothViseme = (a, b, x) => { const p = Math.max(0, Math.min(1, (x - a) / Math.max(.001, b - a))); return p * p * (3 - 2 * p); };
 Voice.sample = () => {
   const c = Voice.cur;
-  if (!Voice.speaking || !c) { if (Voice.preparing) { Voice.level = .12 + .1 * Math.sin(performance.now() / 160); Voice.viseme = 'N'; } else Voice.level *= .7; return; }
+  if (!Voice.speaking || !c) {
+    Voice.nextViseme = 'N'; Voice.visemeBlend = 0;
+    if (Voice.preparing) { Voice.level = .12 + .1 * Math.sin(performance.now() / 160); Voice.viseme = 'N'; }
+    else { Voice.level *= .7; Voice.viseme = 'N'; }
+    return;
+  }
   const t = Math.max(0, (ac().currentTime - c.t0)) * (c.rate || 1), i = Math.min(c.env.length - 1, Math.floor(t * 100));
-  const lvl = c.env[i] || 0; Voice.level += (lvl - Voice.level) * .6; Voice.accent = Math.max(0, lvl - lastLevel) > .22 ? 1 : Voice.accent * .85; lastLevel = lvl;
-  const u = c.units; let k = c.k || 0; while (k > 0 && u[k] && u[k].t0 > t) k--; while (k < u.length - 1 && u[k].t1 < t) k++; c.k = k;
-  Voice.viseme = u[k] && t >= u[k].t0 - .02 && t <= u[k].t1 + .02 ? u[k].v : 'N'; if (Voice.level < .1) Voice.viseme = 'N';
+  const lvl = c.env[i] || 0, response = lvl > Voice.level ? .72 : .34;
+  Voice.level += (lvl - Voice.level) * response;
+  Voice.accent = Math.max(0, lvl - lastLevel) > .22 ? 1 : Voice.accent * .85; lastLevel = lvl;
+  const units = c.units; let k = c.k || 0;
+  while (k > 0 && units[k] && units[k].t0 > t) k--;
+  while (k < units.length - 1 && units[k].t1 < t) k++;
+  c.k = k;
+  const current = units[k], next = units[k + 1];
+  if (!current || t < current.t0 - .025 || t > current.t1 + .025) {
+    Voice.viseme = 'N'; Voice.nextViseme = 'N'; Voice.visemeBlend = 0; return;
+  }
+  Voice.viseme = current.v;
+  Voice.nextViseme = next?.v || current.v;
+  const span = Math.max(.035, current.t1 - current.t0), blendWindow = Math.min(.055, span * .34);
+  Voice.visemeBlend = next ? smoothViseme(current.t1 - blendWindow, current.t1 + .008, t) : 0;
+  if (Voice.level < .055 && current.v !== 'M') { Voice.viseme = 'N'; Voice.nextViseme = 'N'; Voice.visemeBlend = 0; }
 };
-
 // ---------------- always-on listening (accuracy-tuned) ----------------
 export const Ear = { on: false, status: 'off', awakeUntil: 0, onText: null, onStatus: null, stream: null, shortOk: () => false };
 const GREET = new Set(['hello', 'hi', 'hey', 'yo', 'ok', 'okay', 'hallo', 'hullo', 'helo', 'hay', 'aye']);

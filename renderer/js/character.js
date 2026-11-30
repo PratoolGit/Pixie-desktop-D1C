@@ -135,23 +135,45 @@ export function lookAt(x, y) { C.drift = false; C.lastLook = performance.now(); 
 export function touch() { C.last = Date.now(); if (C.asleep) wakeUp(); }
 const IDLE = [['curious', 2400], ['happy', 2200], ['shy', 2000], ['thinking', 2600], ['proud', 2200], ['greeting', 2200]];
 // ---- real lip-sync: vector lips shaped by the viseme + loudness from the audio clock, painted on the mouthless original face ----
-const VIS = { N: { w: .92, h: .1 }, M: { w: .86, h: 0 }, A: { w: 1, h: 1, t: 1 }, E: { w: 1.2, h: .52, t: 1 }, I: { w: 1.3, h: .27, t: 1 }, O: { w: .62, h: .85, r: 1 }, U: { w: .46, h: .55, r: 1 }, F: { w: 1.02, h: .15, t: 1 }, L: { w: 1, h: .4, t: 1 }, PREP: { w: .72, h: .12 } };
+const VIS = {
+  N: { w: .88, h: .015 }, M: { w: .78, h: 0 },
+  A: { w: .98, h: .88, t: 1 }, E: { w: 1.12, h: .43, t: 1 },
+  I: { w: 1.16, h: .19, t: .9 }, O: { w: .7, h: .76, r: 1 },
+  U: { w: .5, h: .48, r: 1 }, F: { w: .98, h: .085, t: 1 },
+  L: { w: .9, h: .27, t: .7 }, PREP: { w: .76, h: .025 }
+};
 const E_ = id => document.getElementById(id);
 const EYES = { confused: [{ x: .365, y: .56, rx: .07, ry: .07 }, { x: .625, y: .53, rx: .075, ry: .07 }], thinking: [{ x: .365, y: .545, rx: .07, ry: .065 }, { x: .62, y: .54, rx: .07, ry: .065 }], surprised: [{ x: .39, y: .545, rx: .075, ry: .078 }, { x: .65, y: .545, rx: .075, ry: .078 }], angry: [{ x: .36, y: .595, rx: .08, ry: .045 }, { x: .635, y: .59, rx: .08, ry: .045 }] };
 let LIVE = null; const VID = {}; const mcv = document.createElement('canvas'), mctx = mcv.getContext('2d');
 function mouthState(a, now, dt) {
   const W = a.w, H = a.h, hw = a.hw / 100 * W, oh = a.oh / 100 * H, cx = a.cx / 100 * W, cy = a.cy / 100 * H;
-  const prep = Voice.preparing && !Voice.speaking, v = VIS[prep ? 'PREP' : Voice.viseme] || VIS.N, lvl = Voice.speaking ? Voice.level : .3 + .2 * Math.sin(now / 170);
-  const M = C.ms, k = 1 - Math.exp(-dt * 32);
-  const tw = hw * v.w * (1 + .07 * lvl), th = prep ? oh * (.06 + .05 * Math.sin(now / 200)) : oh * v.h * Math.min(1.12, .3 + lvl * .95);
-  M.w += (tw - M.w) * k; M.h += (th - M.h) * (th > M.h ? k : k * 1.2); M.c += ((Voice.speaking ? a.c * .45 + .12 : a.c) - M.c) * k; if (!M.w) M.w = hw;
-  const w = M.w, h = Math.max(0, M.h), lift = M.c * w * .26, L = [cx - w, cy - lift], R = [cx + w, cy - lift], lw = Math.max(1.3, W * .0068);
-  if (h < oh * .07) return { closed: true, line: `M${L[0]} ${L[1]} Q${cx} ${cy + M.c * w * .55 + w * .08} ${R[0]} ${R[1]}`, lw };
-  const rd = v.r && h > oh * .2; let d;
-  if (rd) { const ey = cy + h * .38, ry = h * .55; d = `M${cx - w} ${ey} A${w} ${ry} 0 1 0 ${cx + w} ${ey} A${w} ${ry} 0 1 0 ${cx - w} ${ey}Z`; }
-  else d = `M${L[0]} ${L[1]} Q${cx} ${L[1] - w * .06 - h * .08} ${R[0]} ${R[1]} Q${cx} ${R[1] + h * 1.38} ${L[0]} ${L[1]}Z`;
-  const top = rd ? cy + h * .38 - h * .55 : L[1];
-  return { closed: false, d, lw, tongue: { cx, cy: rd ? cy + h * .62 : L[1] + h * .78, rx: w * (rd ? .6 : .56), ry: Math.max(.5, h * .3) }, teeth: v.t && h > oh * .28 ? { x: cx - w * .78, y: top - 1, w: w * 1.56, h: Math.min(h * .26, oh * .24) } : null };
+  const prep = Voice.preparing && !Voice.speaking;
+  const current = VIS[prep ? 'PREP' : Voice.viseme] || VIS.N, upcoming = VIS[Voice.nextViseme] || current;
+  const mix = prep ? 0 : Math.max(0, Math.min(1, Voice.visemeBlend || 0)), lerp = (x, y) => x + (y - x) * mix;
+  const v = { w: lerp(current.w, upcoming.w), h: lerp(current.h, upcoming.h), r: lerp(current.r || 0, upcoming.r || 0), t: mix < .48 ? current.t : upcoming.t };
+  const lvl = Voice.speaking ? Math.max(0, Math.min(1, Voice.level)) : .3 + .2 * Math.sin(now / 170);
+  const jaw = Math.max(0, Math.min(1, (lvl - .035) / .34)), M = C.ms, k = 1 - Math.exp(-dt * 25);
+  const tw = hw * v.w * (.96 + jaw * .055);
+  const th = prep ? oh * (.035 + .025 * Math.sin(now / 200)) : oh * v.h * (.72 + jaw * .28);
+  M.w += (tw - M.w) * k; M.h += (th - M.h) * (th > M.h ? k : k * 1.25);
+  M.c += ((Voice.speaking ? a.c * .36 + .08 : a.c) - M.c) * k;
+  if (!M.w) M.w = hw;
+  const w = M.w, h = Math.max(0, M.h), lift = M.c * w * .18;
+  const L = [cx - w, cy - lift], R = [cx + w, cy - lift], lw = Math.max(1.25, W * .0062);
+  if (h < oh * .065 || (Voice.speaking && lvl < .018)) {
+    return { closed: true, line: 'M' + L[0] + ' ' + L[1] + ' Q' + cx + ' ' + (cy + M.c * w * .42 + w * .045) + ' ' + R[0] + ' ' + R[1], lw };
+  }
+  const round = v.r, topBend = h * (.42 + round * .2), bottomBend = h * (.82 + round * .18);
+  const d = 'M' + L[0] + ' ' + L[1]
+    + ' C' + (cx - w * .62) + ' ' + (L[1] - topBend)
+    + ' ' + (cx + w * .62) + ' ' + (R[1] - topBend)
+    + ' ' + R[0] + ' ' + R[1]
+    + ' C' + (cx + w * .64) + ' ' + (R[1] + bottomBend)
+    + ' ' + (cx - w * .64) + ' ' + (L[1] + bottomBend)
+    + ' ' + L[0] + ' ' + L[1] + 'Z';
+  const top = L[1] - topBend * .76;
+  const teeth = v.t && round < .72 && h > oh * .24 ? { x: cx - w * .7, y: top, w: w * 1.4, h: Math.min(h * .2, oh * .2) } : null;
+  return { closed: false, d, lw, tongue: { cx, cy: cy - lift + h * .68, rx: w * (.42 + round * .12), ry: Math.max(.45, h * .24) }, teeth };
 }
 function paintMouth(s) {
   mctx.clearRect(0, 0, mcv.width, mcv.height); mctx.lineJoin = mctx.lineCap = 'round'; mctx.lineWidth = s.lw; mctx.strokeStyle = '#74404c';
@@ -162,9 +184,9 @@ function paintMouth(s) {
 }
 function applyMouthSvg(s) {   // fallback renderer (no WebGL)
   const fill = E_('mFill'), line = E_('mLine'), tong = E_('mTongue'), teeth = E_('mTeeth'), clip = E_('mClipP'); line.setAttribute('stroke-width', s.lw); fill.setAttribute('stroke-width', s.lw);
-  if (s.closed) { line.setAttribute('d', s.line); fill.setAttribute('d', ''); clip.setAttribute('d', ''); tong.setAttribute('rx', 0); teeth.setAttribute('width', 0); return; }
+  if (s.closed) { line.setAttribute('d', s.line); fill.setAttribute('d', ''); clip.setAttribute('d', ''); tong.setAttribute('rx', 0); tong.setAttribute('ry', 0); teeth.setAttribute('width', 0); teeth.setAttribute('height', 0); return; }
   fill.setAttribute('d', s.d); clip.setAttribute('d', s.d); line.setAttribute('d', ''); tong.setAttribute('cx', s.tongue.cx); tong.setAttribute('cy', s.tongue.cy); tong.setAttribute('rx', s.tongue.rx); tong.setAttribute('ry', s.tongue.ry);
-  if (s.teeth) { teeth.setAttribute('x', s.teeth.x); teeth.setAttribute('y', s.teeth.y); teeth.setAttribute('width', s.teeth.w); teeth.setAttribute('height', s.teeth.h); teeth.setAttribute('rx', 1.5); } else teeth.setAttribute('width', 0);
+  if (s.teeth) { teeth.setAttribute('x', s.teeth.x); teeth.setAttribute('y', s.teeth.y); teeth.setAttribute('width', s.teeth.w); teeth.setAttribute('height', s.teeth.h); teeth.setAttribute('rx', 1.5); } else { teeth.setAttribute('width', 0); teeth.setAttribute('height', 0); }
 }
 function setMouthLayer(on, name) {   // DOM fallback only
   const m = E_('sprM'), svg = E_('mouth'); if (!m || !svg) return; const a = ANCHORS[name];
@@ -200,7 +222,7 @@ export function startLoop() {
       const vid = VID[C.name] || VID[spr];
       if (vid !== C.vidCur) { C.vidCur?.pause(); C.vidCur = vid || null; if (vid) { vid.currentTime = 0; vid.play().catch(() => {}); LIVE.setVideo(vid); } else C.liveUrl = ''; }
       const wantMouth = !vid && talking && !!a; let url = null;
-      if (!vid) { let name = spr; if (speaking && !a) { const want = Voice.level > (C.open ? .22 : .38); if (want !== C.open && now - C.openAt > 70) { C.open = want; C.openAt = now; } name = C.open ? e.t[0] : e.t[1]; sy *= 1 + lvl * .035; y -= lvl * 4; } else if (C.open) C.open = false;
+      if (!vid) { let name = spr; if (speaking && !a) { const want = Voice.level > (C.open ? .18 : .31); if (want !== C.open && now - C.openAt > 105) { C.open = want; C.openAt = now; } name = C.open ? e.t[0] : e.t[1]; sy *= 1 + lvl * .035; y -= lvl * 4; } else if (C.open) C.open = false;
         url = wantMouth ? `app://pixie/assets/emotions/mouthless/${spr}.png` : `app://pixie/assets/emotions/${name}.png`; }
       if (url && url !== C.liveUrl) { C.liveUrl = url; LIVE.setSprite(url, C.emoChanged ? 170 : 70); C.emoChanged = false; }
       if (wantMouth) { if (mcv.width !== a.w || mcv.height !== a.h) { mcv.width = a.w; mcv.height = a.h; } paintMouth(mouthState(a, now, dt)); LIVE.setOverlay(mcv); } else LIVE.setOverlay(null);
