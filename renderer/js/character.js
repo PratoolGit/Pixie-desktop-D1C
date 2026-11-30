@@ -51,7 +51,13 @@ export const EM = {
   sleepy: { s: 'sleepy', t: ['sleepy', 'sleepy'], m: ['nod', .9, 4], fx: [['zzz', 1800]] },
   yawning: { s: 'sleepy', t: ['sleepy', 'sleepy'], m: ['stretch'], fx: [['zzz', 1500]] },
   tired: { s: 'sleepy', t: ['sleepy', 'sleepy'], m: ['droop'], fx: [['zzz', 3000]], f: 'saturate(.85)' },
-  sleeping: { s: 'sleepy', t: ['sleepy', 'sleepy'], m: ['float', .5, 3], fx: [['zzz', 1300]], f: 'brightness(.93) saturate(.9)' }
+  sleeping: { s: 'sleepy', t: ['sleepy', 'sleepy'], m: ['float', .5, 3], fx: [['zzz', 1300]], f: 'brightness(.93) saturate(.9)' },
+  attentive: { s: 'thinking', t: ['surprised', 'thinking'], m: ['lean', 2.5], p: '👀' },
+  apologetic: { s: 'shy', t: ['teary', 'shy'], m: ['sway', 1.2, 1.5], p: '🙏' },
+  sassy: { s: 'pouty', t: ['surprised', 'pouty'], m: ['wiggle', 2.4, 5], p: '✨' },
+  delighted: { s: 'excited', t: ['excited', 'happy'], m: ['bounce', 3.2, 15], fx: [['sparkles', 1200]], p: '💖' },
+  determined_focus: { s: 'thinking', t: ['surprised', 'thinking'], m: ['puff', 2.8], p: '🔥', f: 'drop-shadow(0 0 12px #8fd8ff)' },
+  grateful: { s: 'happy', t: ['happy', 'peaceful'], m: ['nod', 1.8, 5], fx: [['hearts', 1800]], p: '💗' }
 };
 export const EMOTIONS = Object.keys(EM);
 const ALIAS = { peaceful: 'neutral', adoring: 'love', pondering: 'thinking', cool: 'proud', sassy: 'teasing', terrified: 'scared', joy: 'joyful', mischievous: 'teasing', grumpy: 'annoyed', puzzled: 'confused', ecstatic: 'cheering', embarrassed: 'blushing', disappointed: 'sad', sobbing: 'crying', bored: 'tired' };
