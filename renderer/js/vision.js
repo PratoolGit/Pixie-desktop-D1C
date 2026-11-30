@@ -109,20 +109,8 @@ function cueStep(lm, now) {
 }
 function faceStep(lm, now) {
   cueStep(lm, now);
-  const eye = d(lm[33], lm[263]) || 1;
-  const smile = d(lm[61], lm[291]) / eye;
-  const mar = d(lm[13], lm[14]) / (d(lm[78], lm[308]) || 1);
-  const ear = (d(lm[159], lm[145]) + d(lm[386], lm[374])) / (2 * (d(lm[33], lm[133]) || 1));
-  if (F.n < 60) { F.base = ((F.base ?? smile) * F.n + smile) / (F.n + 1); F.n++; }
-  else if (smile < F.base * 1.05) F.base += (smile - F.base) * 0.01;
-  const happy = F.n >= 60 && smile > F.base * 1.18;
-  F.smileSince = happy ? F.smileSince || now : 0;
-  if (happy && now - F.smileSince > 450 && cool('smile', 25000, now)) emit('user_smile');
-  F.yawnSince = mar > 0.62 ? F.yawnSince || now : 0;
-  if (F.yawnSince && now - F.yawnSince > 1000 && cool('yawn', 60000, now)) emit('user_tired');
-  F.droopSince = ear < 0.18 ? F.droopSince || now : 0;
-  if (F.droopSince && now - F.droopSince > 1500 && cool('droop', 60000, now)) emit('user_tired');
-  Vision.userMood = F.yawnSince || F.droopSince ? 'tired' : happy ? 'happy' : 'calm';
+  // Face tracking is used only to steer the camera-follow cursor/character gaze.
+  // Do not infer mood, fatigue or smile events from the webcam.
   // eye-contact: normalised nose position, mirrored, smoothed
   const nx = faceFilters[0].filter(lm[1].x * 100, now) / 100, ny = faceFilters[1].filter(lm[1].y * 100, now) / 100;
   emit('face_pos', { x: (0.5 - nx) * 2, y: (ny - 0.5) * 2 });

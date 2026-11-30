@@ -33,7 +33,7 @@ function renderMenu() {
   if (!menu.dataset.init) { open.add('general'); menu.dataset.init = '1'; }
   const general = `
     <label>What should I call you?<input type="text" data-bind="user" value="${esc(S.user)}"></label>
-    <label>Speech language<select data-bind="lang">${[['en', 'English'], ['auto', 'Auto-detect'], ['hi', 'Hindi'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['ja', 'Japanese'], ['pt', 'Portuguese'], ['ar', 'Arabic']].map(l => `<option value="${l[0]}" ${S.lang === l[0] ? 'selected' : ''}>${l[1]}</option>`).join('')}</select></label>
+    <label>Speech language<select data-bind="lang">${[['en', 'English'], ['auto', 'Auto-detect'], ['hi', 'Hindi'], ['hinglish', 'Hinglish'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['ja', 'Japanese'], ['pt', 'Portuguese'], ['ar', 'Arabic']].map(l => `<option value="${l[0]}" ${S.lang === l[0] ? 'selected' : ''}>${l[1]}</option>`).join('')}</select></label>
     ${toggle('Friendly check-ins (water, stretch, breaks)', 'care', S.care)}
     ${toggle('Always listen for “Hello Pixie”', 'wake', S.wake)}${toggle('Camera, gestures & face cues', 'camera', S.camera)}
     <p class="note">Voice recognition needs a free Groq key (AI providers ▸ Groq Cloud). Without it, use the chat box.</p>`;

@@ -70,6 +70,8 @@ async function clickUI(target, o = {}) {
   let i = 0;
   const doClick = async e => { hlClear(); const k = await nat('click', { x: e.x + e.w / 2, y: e.y + e.h / 2, hwnd: r.hwnd, double: o.double, button: o.button }); if (k.ok && o.then) await o.then(e, r); say(k.ok ? (o.then ? 'Typed it in!' : pick(['Clicked it!', 'Done!', 'Got it!'])) : 'Hmm, that click did not land.', k.ok ? 'success' : 'oops', 3000); };
   const offer = async () => { const e = c[i]; hl(e, e.n);
+    const risk = /\b(send|submit|pay|purchase|buy|delete|remove|trash|publish|post|share|transfer|confirm|close|unsubscribe|place order)\b/i.test(`${target} ${e.n || ''}`) || !!o.verb;
+    if (!risk && e.sc >= .75) return doClick(e);
     await ask(o.verb ? `Type it into this ${kind(e.t)}, ${u()}?` : `Use this ${kind(e.t)}, ${u()}? It says "${e.n.slice(0, 40)}".`, () => doClick(e),
       async () => { i++; if (i < c.length) { await say('Okay, how about this one?', 'curious', 0); offer(); } else { hlClear(); say("Fine, I'll leave it alone~", 'neutral', 3000); } }); };
   return offer();
@@ -84,11 +86,11 @@ async function writeAtCursor(text, enter = false) {
 }
 
 // ---------- LLM ----------
-const SYSTEM = () => `You are Pixie, a warm, friendly, cheerful and sweet anime desktop companion and personal agent. You are caring, encouraging and playful, sometimes a little cheeky but always kind and respectful. The user's name is "${u()}". Be genuinely helpful, praise effort, and offer help. ${Agent.compact ? 'Reply in at most 8 words.' : 'Reply with at most two short sentences unless asked to write something.'} Respond ONLY with JSON: {"say":"...","emotion":"${EMOTIONS.join('|')}","actions":[]}. Each action is {"name":...,"args":{...}}. Available actions: open_app{app}, open_url{url}, web_search{query}, click_ui{target}, write_text{text}, compose_text{instruction}, press_keys{combo like ctrl+c}, scroll{direction up|down}, set_timer{minutes,label}, take_note{text}, open_folder{folder}, system{what: minimize_all|lock|battery}, media{key: volume_up|volume_down|volume_mute|media_play|media_next|media_prev}, screenshot{}, focus_mode{}, read_clipboard{}, summarize_selection{}, translate_selection{language}, rewrite_selection{style}, describe_screen{}, calculate{expr}. Only use actions when the user asks you to do something on the computer; chain at most 4. Pick an emotion that matches what you say.`;
+const SYSTEM = () => `You are Pixie, a warm, friendly, cheerful and sweet anime desktop companion and personal agent. Reply in ${S.lang === 'hi' ? 'natural Hindi (Devanagari)' : S.lang === 'hinglish' ? 'natural Hinglish (Hindi-English code-switching, Roman script)' : 'the language used by the user'}. Understand Hindi and Hinglish voice commands, including mixed English app names. You are caring, encouraging and playful, sometimes a little cheeky but always kind and respectful. The user's name is "${u()}". Be genuinely helpful, praise effort, and offer help. ${Agent.compact ? 'Reply in at most 8 words.' : 'Reply with at most two short sentences unless asked to write something.'} Respond ONLY with JSON: {"say":"...","emotion":"${EMOTIONS.join('|')}","actions":[]}. Each action is {"name":...,"args":{...}}. Available actions: open_app, open_url, web_search, click_ui, write_text, compose_text, press_keys, scroll, set_timer, take_note, open_folder, system, media, screenshot, focus_mode, read_clipboard, summarize_selection, translate_selection, rewrite_selection, describe_screen, calculate, double_click_ui, right_click_ui, locate_ui, minimize_window, maximize_window, restore_window, close_window, browser_new_tab, browser_reopen_tab, browser_close_tab, browser_refresh, browser_back, browser_forward, browser_zoom_in, browser_zoom_out, browser_fullscreen, select_all, copy_selection, paste_clipboard, undo, redo, save_document, print_document, find_in_page, scroll_top, scroll_bottom, page_up, page_down, open_downloads, open_documents, open_desktop, open_pictures, open_music, open_videos, add_agent_task. Only use actions when the user asks you to do something on the computer; chain at most 8. Pick an emotion that matches what you say.`;
 async function completion(slot, messages, max = 400) {
   let chain = routeChain(slot); if (!chain.length) chain = routeChain(slot === 'chat' ? 'agent' : 'chat');
   for (const c of chain) {
-    const r = await window.aether.fetch({ url: c.p.base.replace(/\/$/, '') + '/chat/completions', headers: c.p.apiKey ? { Authorization: 'Bearer ' + c.p.apiKey } : {}, timeout: c.p.timeout, json: { model: c.model, messages, temperature: .7, max_tokens: max } });
+    const r = await window.aether.fetch({ url: c.p.base.replace(/\/$/, '') + '/chat/completions', headers: c.p.apiKey ? { Authorization: 'Bearer ' + c.p.apiKey } : {}, timeout: Math.min(c.p.timeout, 9000), json: { model: c.model, messages, temperature: .35, max_tokens: Math.min(max, 320) } });
     if (r.ok) { try { return JSON.parse(r.text).choices[0].message.content; } catch {} }   // timeout / 429 / 5xx -> next level
   }
   return null;
@@ -117,6 +119,8 @@ async function findOnScreen(what, then) {   // visual grounding: the vision mode
   if (!r) return false; let j = null; try { j = JSON.parse(/\{[\s\S]*\}/.exec(r.text)[0]); } catch {}
   if (!j || j.none || !(j.w > 0 && j.h > 0)) { await say(`I can't see "${what}" on the screen right now.`, 'confused', 4000); return false; }
   const rect = toScreen(r.g, j); hl(rect, what);
+  const sensitive = /\b(send|submit|pay|purchase|buy|delete|remove|trash|publish|post|share|transfer|confirm|close account|unsubscribe|place order)\b/i.test(what);
+  if (!sensitive && !then) { hlClear(); const k = await nat('click', { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }); return say(k.ok ? 'Clicked it!' : 'The click did not land.', k.ok ? 'success' : 'oops', 3000); }
   await ask(then ? `Is this it? Should I ${then.verb}?` : 'Found it! Want me to click it?', async () => { hlClear(); const k = await nat('click', { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }); if (k.ok && then?.after) await then.after(); say(k.ok ? 'Clicked it!' : 'The click did not land.', k.ok ? 'success' : 'oops', 3000); }, () => { hlClear(); say("Okay, I'll leave it.", 'neutral', 2500); });
   return true;
 }
@@ -181,10 +185,53 @@ export const ACT = {
   focus_mode: async () => focusMode(), read_clipboard: async () => { const r = await nat('clipboard_read'); return say(r.text ? `You copied: ${r.text.slice(0, 300)}` : 'Your clipboard is empty, silly.', 'neutral', 7000); },
   summarize_selection: async () => selTask('Summarize this text in 2-3 short sentences.'), translate_selection: async a => selTask(`Translate this text into ${a.language || 'English'}.`, true),
   rewrite_selection: async a => selTask(`Rewrite this text ${a.style ? 'in a ' + a.style + ' style' : 'to be clearer and fix grammar'}.`, true),
-  calculate: async a => { const v = calc(a.expr); return say(v === null ? "Hmm, my math brain couldn't parse that." : `That's ${v}.`, v === null ? 'confused' : 'happy', 4000); }
+  calculate: async a => { const v = calc(a.expr); return say(v === null ? "Hmm, my math brain couldn't parse that." : `That's ${v}.`, v === null ? 'confused' : 'happy', 4000); },
+
+  double_click_ui: async a => clickUI(a.target, { double: true }),
+  right_click_ui: async a => clickUI(a.target, { button: 'right' }),
+  locate_ui: async a => findOnScreen(a.target || a.what),
+  minimize_window: async a => ACT.window_action({ act: 'min', title: a.title }),
+  maximize_window: async a => ACT.window_action({ act: 'max', title: a.title }),
+  restore_window: async a => ACT.window_action({ act: 'restore', title: a.title }),
+  close_window: async a => ACT.window_action({ act: 'close', title: a.title }),
+  browser_new_tab: async () => ACT.press_keys({ combo: 'ctrl+t' }),
+  browser_reopen_tab: async () => ACT.press_keys({ combo: 'ctrl+shift+t' }),
+  browser_close_tab: async () => ACT.press_keys({ combo: 'ctrl+w' }),
+  browser_refresh: async () => ACT.press_keys({ combo: 'f5' }),
+  browser_back: async () => ACT.press_keys({ combo: 'alt+left' }),
+  browser_forward: async () => ACT.press_keys({ combo: 'alt+right' }),
+  browser_zoom_in: async () => ACT.press_keys({ combo: 'ctrl+=' }),
+  browser_zoom_out: async () => ACT.press_keys({ combo: 'ctrl+-' }),
+  browser_fullscreen: async () => ACT.press_keys({ combo: 'f11' }),
+  select_all: async () => ACT.press_keys({ combo: 'ctrl+a' }),
+  copy_selection: async () => ACT.press_keys({ combo: 'ctrl+c' }),
+  paste_clipboard: async () => ACT.press_keys({ combo: 'ctrl+v' }),
+  undo: async () => ACT.press_keys({ combo: 'ctrl+z' }),
+  redo: async () => ACT.press_keys({ combo: 'ctrl+y' }),
+  save_document: async () => ACT.press_keys({ combo: 'ctrl+s' }),
+  print_document: async () => ACT.press_keys({ combo: 'ctrl+p' }),
+  find_in_page: async a => { await ACT.press_keys({ combo: 'ctrl+f' }); if (a.query) return ACT.write_text({ text: a.query }); },
+  scroll_top: async () => ACT.press_keys({ combo: 'home' }),
+  scroll_bottom: async () => ACT.press_keys({ combo: 'end' }),
+  page_up: async () => ACT.press_keys({ combo: 'pageup' }),
+  page_down: async () => ACT.press_keys({ combo: 'pagedown' }),
+  open_downloads: async () => ACT.open_folder({ folder: 'downloads' }),
+  open_documents: async () => ACT.open_folder({ folder: 'documents' }),
+  open_desktop: async () => ACT.open_folder({ folder: 'desktop' }),
+  open_pictures: async () => ACT.open_folder({ folder: 'pictures' }),
+  open_music: async () => ACT.open_folder({ folder: 'music' }),
+  open_videos: async () => ACT.open_folder({ folder: 'videos' }),
+  add_agent_task: async a => {
+    const phrase = String(a.phrase || a.trigger || '').trim().replace(/[.,!?;:]+$/, '').replace(/^['\"]|['\"]$/g, ''), command = String(a.command || a.instruction || '').trim();
+    if (phrase.length < 3 || command.length < 3) return say('Tell me the exact phrase and what I should do when you say it.', 'confused');
+    S.macros ||= [];
+    S.macros.push({ id: 'voice-' + Date.now(), phrase, action: { type: 'command', value: command } });
+    save();
+    return say(`Saved! When you say “${phrase}”, I will ${command}.`, 'success', 6000);
+  },
 };
 for (const k of Object.keys(ACT)) { const f = ACT[k]; ACT[k] = async a => { if (!['focus_mode', 'click_ui', 'write_text', 'compose_text'].includes(k)) setEmotion('working'); return f(a); }; }
-export async function runActions(list) { for (const a of (list || []).slice(0, 4)) { const f = ACT[a?.name]; if (f) await f(a.args || {}); } }
+export async function runActions(list) { for (const a of (list || []).slice(0, 8)) { const f = ACT[a?.name]; if (f) await f(a.args || {}); } }
 export async function runBinding(a) {
   const v = a.value || ''; ({ say: () => say(v, 'happy'), emotion: () => { react(v || 'happy', 4000); }, command: () => dispatchAgentTask(v), open: () => ACT.open_app({ app: v }), url: () => ACT.open_url({ url: v }),
     key: () => ACT.press_keys({ combo: v }), webhook: () => window.aether.fetch({ url: v, method: 'POST', json: { source: 'pixie', time: Date.now() }, timeout: 8000 }) }[a.type] || (() => {}))();
@@ -199,6 +246,7 @@ async function intro() {
 }
 const FEEL = { cheer: ['Hey {u}, you are doing better than you think. I am proud of you!', 'Come here, {u}. Deep breath with me. You have totally got this!', 'Tired? That is okay. Sip some water, stretch a bit, and I will cheer you on!'] };
 const COMMANDS = [
+  [/^(?:add|create|save) (?:a )?(?:new )?(?:agentic |voice )?task (?:when i say )?["']?(.+?)["']? (?:then|to|that i should|do) (.+)$/i, m => ACT.add_agent_task({ phrase: m[1].trim(), command: m[2].trim() })],
   [/\b(introduce yourself|run intro|who are you|what are you|tell me about yourself)\b/, () => intro()],
   [/\b(status report|diagnostics?|system status)\b/, () => say(`Tracking at ${Vision.fps} frames per second, ${Vision.latency} milliseconds latency, ${Vision.mode}. You look ${Vision.userMood}, and we have finished ${Agent.tasks} tasks today. Great teamwork!`, 'happy', 7000)],
   [/\b(stop|cancel|end) (the )?(timer|focus)/, () => { Agent.focusEnd = 0; return say('Timer stopped~', 'neutral', 2500); }],
