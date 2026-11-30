@@ -222,7 +222,7 @@ export const ACT = {
   open_music: async () => ACT.open_folder({ folder: 'music' }),
   open_videos: async () => ACT.open_folder({ folder: 'videos' }),
   add_agent_task: async a => {
-    const phrase = String(a.phrase || a.trigger || '').trim(), command = String(a.command || a.instruction || '').trim();
+    const phrase = String(a.phrase || a.trigger || '').trim().replace(/[.,!?;:]+$/, '').replace(/^['\"]|['\"]$/g, ''), command = String(a.command || a.instruction || '').trim();
     if (phrase.length < 3 || command.length < 3) return say('Tell me the exact phrase and what I should do when you say it.', 'confused');
     S.macros ||= [];
     S.macros.push({ id: 'voice-' + Date.now(), phrase, action: { type: 'command', value: command } });
