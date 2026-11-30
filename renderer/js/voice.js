@@ -12,7 +12,21 @@ const b64Bytes = b64 => { const bin = atob(b64), u = new Uint8Array(bin.length);
 
 // ---------- text -> viseme units ----------
 function textUnits(text) {
-  const t = text.toLowerCase().replace(/[^a-z' .,!?;:~\-]/g, ' '), u = []; let i = 0;
+  // Hindi/Devanagari TTS still drives the same mouth rig with vowel-shaped visemes.
+  if (/[\\u0900-\\u097F]/.test(text)) {
+    const out = [];
+    for (const ch of text) {
+      if (/[आा]/.test(ch)) out.push({ v: 'A', w: 2.2 });
+      else if (/[इईिी]/.test(ch)) out.push({ v: 'I', w: 2 });
+      else if (/[उऊुू]/.test(ch)) out.push({ v: 'U', w: 2 });
+      else if (/[एऐेै]/.test(ch)) out.push({ v: 'E', w: 2 });
+      else if (/[ओऔोौ]/.test(ch)) out.push({ v: 'O', w: 2 });
+      else if (/[क-ह]/.test(ch)) out.push({ v: 'L', w: .7 });
+      else if (/\\s/.test(ch) || /[।,!?]/.test(ch)) out.push({ v: 'N', w: 1 });
+    }
+    return out;
+  }
+  const t = text.toLowerCase().replace(/[^a-z' .,!?;:~\\-]/g, ' '), u = []; let i = 0;
   const wordEnd = k => !/[a-z]/.test(t[k] || ' ');
   while (i < t.length) {
     const c = t[i], c2 = t.slice(i, i + 2);
