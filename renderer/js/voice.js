@@ -57,16 +57,17 @@ const prep = (buf, text, rate) => { const { env, a, b } = analyze(buf); return {
 const vKey = t => `${S.voice.engine}|${S.voice.preset}|${S.voice.pitch}|${S.voice.rate}|${t}`;
 async function synth(text) {
   const ve = VOICES.find(x => x.id === S.voice.preset) || VOICES[0];
+  const speechLang = S.lang === 'hi' || S.lang === 'hinglish' ? 'hi' : 'en';
   for (const c of routeChain('tts')) {
     const r = await window.aether.fetch({ url: c.p.base.replace(/\/$/, '') + '/audio/speech', headers: c.p.apiKey ? { Authorization: 'Bearer ' + c.p.apiKey } : {}, timeout: Math.min(c.p.timeout, 7000), binary: true, json: { model: c.model || 'tts-1', input: text, voice: S.voice.remoteVoice, response_format: 'mp3' } });
     if (r.ok) return { data: b64Bytes(r.b64), rate: 1 };
   }
   if (S.voice.engine === 'cloud' && S.voice.googleKey) {
-    const cl = ve.cloud, r = await window.aether.fetch({ url: 'https://texttospeech.googleapis.com/v1/text:synthesize?key=' + encodeURIComponent(S.voice.googleKey), timeout: 7000,
-      json: { input: { text }, voice: { languageCode: cl.lang, name: cl.name }, audioConfig: { audioEncoding: 'MP3', pitch: Math.max(-20, Math.min(20, cl.pitch + (S.voice.pitch - 1) * 10)), speakingRate: Math.max(.5, Math.min(2, cl.rate * S.voice.rate)) } } });
+    const cl = ve.cloud, lang = speechLang === 'hi' ? { languageCode: 'hi-IN', name: 'hi-IN-Neural2-A' } : { languageCode: cl.lang, name: cl.name }, r = await window.aether.fetch({ url: 'https://texttospeech.googleapis.com/v1/text:synthesize?key=' + encodeURIComponent(S.voice.googleKey), timeout: 7000,
+      json: { input: { text }, voice: { languageCode: lang.languageCode, name: lang.name }, audioConfig: { audioEncoding: 'MP3', pitch: Math.max(-20, Math.min(20, cl.pitch + (S.voice.pitch - 1) * 10)), speakingRate: Math.max(.5, Math.min(2, cl.rate * S.voice.rate)) } } });
     if (r.ok) { try { return { data: b64Bytes(JSON.parse(r.text).audioContent), rate: 1 }; } catch {} }
   }
-  const f = ve.free, r = await window.aether.fetch({ url: `https://translate.google.${f.tld}/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(text)}`, binary: true, timeout: 7000, headers: { 'User-Agent': 'Mozilla/5.0' } });
+  const f = ve.free, r = await window.aether.fetch({ url: `https://translate.google.${f.tld}/translate_tts?ie=UTF-8&client=tw-ob&tl=${speechLang}&q=${encodeURIComponent(text)}`, binary: true, timeout: 7000, headers: { 'User-Agent': 'Mozilla/5.0' } });
   if (r.ok && r.b64) return { data: b64Bytes(r.b64), rate: f.speed * S.voice.rate * S.voice.pitch };
   return null;
 }
@@ -155,7 +156,7 @@ const vocab = () => `Pixie. Hello Pixie. ${S.user}. Spotify, YouTube, Chrome, No
 export async function transcribe(buf) {
   const b64 = toB64(buf);
   for (const c of routeChain('stt')) {
-    const fields = { model: c.model || 'whisper-large-v3-turbo', response_format: 'verbose_json', temperature: '0', prompt: vocab() }; if (S.lang && S.lang !== 'auto') fields.language = S.lang;
+    const fields = { model: c.model || 'whisper-large-v3-turbo', response_format: 'verbose_json', temperature: '0', prompt: vocab() + (S.lang === 'hinglish' ? ' Hindi-English code switching, Hinglish, Romanized Hindi commands, common Hindi words: kholo, band karo, chalao, likho, dhoondo, click karo, task add karo.' : S.lang === 'hi' ? ' Hindi speech, Hindi commands, Devanagari.' : '') }; if (S.lang && S.lang !== 'auto') fields.language = S.lang === 'hinglish' ? 'hi' : S.lang;
     const r = await window.aether.fetch({ url: c.p.base.replace(/\/$/, '') + '/audio/transcriptions', headers: c.p.apiKey ? { Authorization: 'Bearer ' + c.p.apiKey } : {}, timeout: Math.min(c.p.timeout, 8000), audioB64: b64, audioType: 'audio/wav', audioName: 'speech.wav', fields });
     if (!r.ok) continue;
     try { const j = JSON.parse(r.text); const segs = j.segments;

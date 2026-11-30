@@ -58,27 +58,15 @@ function setActive(v) {
 // ---------- gestures (a binding replaces the default reaction) ----------
 const hud = (kind, at) => { if (S.hud) window.aether.hudSend({ t: 'fx', kind, at }); };
 on('gesture', ({ name }) => {
-  touch(); expandIsland(5000);
   if (name === 'thumbs_up' && hasPending()) return resolvePending(true);
-  if (name === 'veto') { if (hasPending()) return resolvePending(false); Agent.token++; stopSpeaking(); Sound.veto(); Agent.focusEnd = 0; react('surprised', 2000); Agent.caption('Okay, everything stopped.'); return; }
+  if (name === 'veto') { if (hasPending()) return resolvePending(false); Agent.token++; stopSpeaking(); Sound.veto(); Agent.focusEnd = 0; Agent.caption('Stopped.'); return; }
   if (hasBinding(name)) return;
-  switch (name) {
-    case 'open_palm': if (cool('palm', 9000)) { react('greeting', 3500); say(pick([`Hi hi, ${S.user}!`, 'Waving back at you~']), 'greeting', 3500); } break;
-    case 'finger_heart': Sound.chime(); react('blushing', 1600); burst('hearts', 26); burst('sparkles', 14); hud('hearts'); setTimeout(() => react('love', 5000), 1500); say(`Aww, a finger heart! That is so sweet, ${S.user}!`, 'love', 6000); break;
-    case 'high_five': Sound.celebrate(); shock(); hud('confetti', 'center'); react('cheering', 4000); Agent.tasks++; say('High five! Yatta, we are unstoppable!', 'cheering', 4000); break;
-    case 'peace': react('playful', 3500); say('Peace! Hehe, nice one!', 'playful', 3500); break;
-    case 'thumbs_up': react('happy', 3500); say(`Thank you, ${S.user}! You're the best~`, 'happy', 3500); break;
-    case 'pinch': Sound.pop(); react('shy', 1800); break;
-    case 'point': setEmotion('curious', 1500); break;
-  }
+  // Unbound hand poses are intentionally silent: hand tracking is an input/control surface, not an emotion toy.
 });
 on('cue', ({ name }) => { if (name === 'head_nod' && hasPending()) resolvePending(true); else if (name === 'head_shake' && hasPending()) resolvePending(false); });
 on('fist_start', () => hooks.ptt());
-on('hand_enter', () => { touch(); expandIsland(4000); });
+// No unsolicited character reactions when a hand enters the camera frame.
 on('face_pos', p => { lookAt(p.x, p.y); if (cool('seen', 5000)) touch(); });
-on('user_smile', () => { touch(); react('happy', 5000); Sound.chime(); say(`I love your smile, ${S.user}! It made my day.`, 'happy', 5000); });
-on('user_tired', () => { touch(); react('worried', 6000); say(`${S.user}, you look sleepy! Stretch with me for a minute, okay? I'll count.`, 'worried', 6000); });
-on('user_arrive', () => { if (cool('greet', 60000)) { touch(); react('excited', 3000); say(`Welcome back, ${S.user}! I missed you~`, 'excited', 4000); } });
 on('face_verified', () => { Sound.chime(); react('love', 4000); say(`I know that face! Welcome back, ${S.user}. VERIFIED.`, 'happy', 4500); });
 let lastHud = 0;
 on('hand_frame', e => { if (!S.hud) return; const n = performance.now(); if (n - lastHud < 33) return; lastHud = n; window.aether.hudSend({ t: 'hand', hands: e.lms.map(l => l.flatMap(p => [p.x, p.y])) }); });
